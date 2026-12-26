@@ -2,6 +2,7 @@ import { defineConfig } from "vite";
 import path from "node:path";
 
 export default defineConfig({
+  base: "./",
   root: path.resolve(__dirname, "client"),
   build: {
     outDir: path.resolve(__dirname, "client/dist"),

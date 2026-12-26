@@ -1,6 +1,8 @@
 /**
- * TrueDay Phase 0 HUD & Overlays.
- * Uses pure DOM + system fonts + dark slate aesthetic (#0d1117 / #e6edf3).
+ * TrueDay Phase 0.5 HUD & Responsive Overlays.
+ * Uses pure DOM + system fonts + glassmorphic dark slate aesthetic.
+ * Includes mobile collapsible menu (< 768px) and throttled structural re-renders
+ * so desktop clicks and mobile taps stay rock-solid during 20 Hz updates.
  */
 import { WOOD_IGNITION_TEMP_K, WORLD_PHASE, WORLD_TITLE } from "../shared/config";
 import { deserializeVec3i64, formatCoordMm, lengthMetersI64 } from "../shared/coords";
@@ -38,6 +40,7 @@ export class TrueDayHud {
   private inWorld = false;
   private showLedger = false;
   private showInspector = false;
+  private mobileMenuOpen = false;
   private lastSnapshot: WorldSnapshot | null = null;
   private lastLobby: LobbyTelemetry | null = null;
   private ledgerData: { reports: WitnessReport[]; reputations: LegalReputation[] } = {
@@ -45,18 +48,17 @@ export class TrueDayHud {
     reputations: []
   };
   private chatMessages: Array<{ sender: string; text: string; dist: number }> = [];
-  private activeModal: "none" | "wakeup" | "autopsy" | "build" = "none";
-  private wakeUpData: WakeUpSummary | null = null;
-  private autopsyData: DeathRecord | null = null;
   private latestOriginOffset = "(0, 0, 0) mm";
+  private lastLobbyRenderMs = 0;
+  private lastHudRenderMs = 0;
 
   constructor(private actions: HudActions) {
     this.root = document.getElementById("hud-root")!;
     this.lobbyEl = this.makeDiv("interactive");
-    this.hudTopRight = this.makeDiv("panel interactive");
-    this.hudBottomLeft = this.makeDiv("panel interactive");
+    this.hudTopRight = this.makeDiv("panel interactive hud-top-right");
+    this.hudBottomLeft = this.makeDiv("panel interactive hud-bottom-left");
     this.promptEl = this.makeDiv("panel");
-    this.s3El = this.makeDiv("panel interactive");
+    this.s3El = this.makeDiv("panel interactive s3-panel");
     this.ledgerEl = this.makeDiv("panel interactive");
     this.inspectorEl = this.makeDiv("panel interactive");
     this.modalEl = this.makeDiv("interactive");
@@ -68,43 +70,45 @@ export class TrueDayHud {
       display: "flex",
       alignItems: "center",
       justifyContent: "center",
-      background: "rgba(13, 17, 23, 0.72)",
-      backdropFilter: "blur(6px)",
-      padding: "20px"
+      background: "rgba(13, 17, 23, 0.56)",
+      backdropFilter: "blur(5px)",
+      padding: "16px"
     });
     Object.assign(this.hudTopRight.style, {
       position: "fixed",
-      top: "14px",
-      right: "14px",
+      top: "calc(14px + var(--safe-top))",
+      right: "calc(14px + var(--safe-right))",
       padding: "10px 12px",
-      minWidth: "240px",
+      minWidth: "242px",
       display: "none"
     });
     Object.assign(this.hudBottomLeft.style, {
       position: "fixed",
-      bottom: "14px",
-      left: "14px",
+      bottom: "calc(14px + var(--safe-bottom))",
+      left: "calc(14px + var(--safe-left))",
       padding: "10px 12px",
-      width: "310px",
+      width: "312px",
       display: "none"
     });
     Object.assign(this.promptEl.style, {
       position: "fixed",
-      bottom: "18px",
+      bottom: "calc(18px + var(--safe-bottom))",
       left: "50%",
       transform: "translateX(-50%)",
       padding: "6px 12px",
       fontSize: "12px",
       fontWeight: "600",
-      display: "none"
+      display: "none",
+      maxWidth: "90vw",
+      textAlign: "center"
     });
     Object.assign(this.s3El.style, {
       position: "fixed",
       top: "50%",
-      right: "18px",
+      right: "calc(18px + var(--safe-right))",
       transform: "translateY(-50%)",
       padding: "14px",
-      width: "290px",
+      width: "292px",
       display: "none"
     });
     Object.assign(this.ledgerEl.style, {
@@ -113,18 +117,20 @@ export class TrueDayHud {
       left: "50%",
       transform: "translate(-50%, -50%)",
       padding: "16px",
-      width: "min(680px, 92vw)",
-      maxHeight: "82vh",
+      width: "min(680px, 94vw)",
+      maxHeight: "84vh",
       overflowY: "auto",
-      display: "none"
+      display: "none",
+      zIndex: "22"
     });
     Object.assign(this.inspectorEl.style, {
       position: "fixed",
-      top: "14px",
-      left: "14px",
+      top: "calc(14px + var(--safe-top))",
+      left: "calc(14px + var(--safe-left))",
       padding: "12px",
-      width: "330px",
-      display: "none"
+      width: "min(330px, 92vw)",
+      display: "none",
+      zIndex: "21"
     });
     Object.assign(this.modalEl.style, {
       position: "fixed",
@@ -132,20 +138,22 @@ export class TrueDayHud {
       display: "none",
       alignItems: "center",
       justifyContent: "center",
-      background: "rgba(13, 17, 23, 0.78)",
+      background: "rgba(13, 17, 23, 0.72)",
       backdropFilter: "blur(5px)",
+      padding: "16px",
       zIndex: "30"
     });
     Object.assign(this.toastEl.style, {
       position: "fixed",
-      top: "14px",
+      top: "calc(14px + var(--safe-top))",
       left: "50%",
       transform: "translateX(-50%)",
       display: "flex",
       flexDirection: "column",
       gap: "6px",
       zIndex: "25",
-      pointerEvents: "none"
+      pointerEvents: "none",
+      maxWidth: "90vw"
     });
 
     this.root.append(
@@ -160,13 +168,17 @@ export class TrueDayHud {
       this.toastEl
     );
 
-    this.renderLobby();
+    this.renderLobby(true);
   }
 
   private makeDiv(cls: string): HTMLDivElement {
     const d = document.createElement("div");
     d.className = cls;
     return d;
+  }
+
+  private isCompactViewport(): boolean {
+    return window.innerWidth < 768;
   }
 
   public setInWorld(inWorld: boolean): void {
@@ -180,13 +192,16 @@ export class TrueDayHud {
       this.promptEl.style.display = "none";
       this.showLedger = false;
       this.ledgerEl.style.display = "none";
-      this.renderLobby();
+      this.mobileMenuOpen = false;
+      this.renderLobby(true);
+    } else {
+      this.lastHudRenderMs = 0;
     }
   }
 
   public setLobby(lobby: LobbyTelemetry): void {
     this.lastLobby = lobby;
-    if (!this.inWorld) this.renderLobby();
+    if (!this.inWorld) this.renderLobby(true);
   }
 
   public setOriginOffsetText(text: string): void {
@@ -199,11 +214,12 @@ export class TrueDayHud {
       level === "good" ? "badge-green" : level === "warn" ? "badge-amber" : level === "danger" ? "badge-red" : "badge-blue"
     }`;
     t.style.padding = "6px 12px";
-    t.style.fontSize = "12px";
-    t.style.background = "rgba(13,17,23,0.92)";
+    t.style.fontSize = "11.5px";
+    t.style.background = "rgba(13,17,23,0.9)";
+    t.style.textAlign = "center";
     t.textContent = message;
     this.toastEl.appendChild(t);
-    setTimeout(() => t.remove(), 4800);
+    setTimeout(() => t.remove(), 4600);
   }
 
   public pushChat(sender: string, text: string, dist: number): void {
@@ -211,7 +227,10 @@ export class TrueDayHud {
     if (this.chatMessages.length > 5) this.chatMessages.shift();
     if (this.chatLogEl) {
       this.chatLogEl.innerHTML = this.chatMessages
-        .map((m) => `<div style="margin-bottom:2px"><b style="color:#58a6ff">${this.esc(m.sender)}</b> <span style="color:#8b949e;font-size:10px">${m.dist.toFixed(0)}m</span>: ${this.esc(m.text)}</div>`)
+        .map(
+          (m) =>
+            `<div style="margin-bottom:2px"><b style="color:#58a6ff">${this.esc(m.sender)}</b> <span style="color:#8b949e;font-size:10px">${m.dist.toFixed(0)}m</span>: ${this.esc(m.text)}</div>`
+        )
         .join("");
     }
   }
@@ -240,10 +259,9 @@ export class TrueDayHud {
 
   public openBuildModal(): void {
     if (!this.inWorld) return;
-    this.activeModal = "build";
     this.modalEl.style.display = "flex";
     this.modalEl.innerHTML = `
-      <div class="panel" style="padding:18px;width:320px;">
+      <div class="panel" style="padding:18px;width:min(330px,92vw);">
         <h3 style="margin:0 0 8px 0;">Place World Structure</h3>
         <p style="color:var(--muted);margin:0 0 12px 0;">Placed structures persist in the single-shard planet and respect the local Town Charter.</p>
         <div style="display:flex;flex-direction:column;gap:8px;">
@@ -270,30 +288,28 @@ export class TrueDayHud {
   }
 
   public showWakeUpReel(summary: WakeUpSummary): void {
-    this.wakeUpData = summary;
-    this.activeModal = "wakeup";
     this.modalEl.style.display = "flex";
     const s = summary;
     this.modalEl.innerHTML = `
-      <div class="panel" style="padding:20px;width:min(460px,92vw);">
+      <div class="panel" style="padding:20px;width:min(460px,94vw);max-height:86vh;overflow-y:auto;">
         <div class="badge badge-blue" style="margin-bottom:8px;">WAKE-UP REEL • SHADOW BOT HANDOFF</div>
         <h2 style="margin:0 0 6px 0;">Welcome back, ${this.esc(s.name)}</h2>
         <div style="color:var(--muted);margin-bottom:12px;">Your avatar stayed live for <b>${s.offlineDurationS}s</b> under autonomous Shadow Bot control.</div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px;">
-          <div style="background:#0d1117;padding:8px;border-radius:6px;border:1px solid var(--border);">
+          <div style="background:rgba(13,17,23,0.75);padding:8px;border-radius:7px;border:1px solid var(--border);">
             <div style="color:var(--muted);font-size:11px;">Vital Deltas</div>
             <div>Calories: <b>${s.vitalDeltas.caloriesKcal >= 0 ? "+" : ""}${s.vitalDeltas.caloriesKcal} kcal</b></div>
             <div>Hydration: <b>${s.vitalDeltas.hydrationPct >= 0 ? "+" : ""}${s.vitalDeltas.hydrationPct}%</b></div>
             <div>Core Temp: <b>${s.vitalDeltas.coreTempK >= 0 ? "+" : ""}${s.vitalDeltas.coreTempK} K</b></div>
           </div>
-          <div style="background:#0d1117;padding:8px;border-radius:6px;border:1px solid var(--border);">
+          <div style="background:rgba(13,17,23,0.75);padding:8px;border-radius:7px;border:1px solid var(--border);">
             <div style="color:var(--muted);font-size:11px;">Psych Deltas</div>
             <div>Stress: <b>${s.psychDeltas.stress >= 0 ? "+" : ""}${s.psychDeltas.stress}</b></div>
             <div>Social Need: <b>${s.psychDeltas.socialNeed >= 0 ? "+" : ""}${s.psychDeltas.socialNeed}</b></div>
             <div>Morale: <b>${s.psychDeltas.morale >= 0 ? "+" : ""}${s.psychDeltas.morale}</b></div>
           </div>
         </div>
-        <div style="background:#0d1117;padding:8px;border-radius:6px;border:1px solid var(--border);margin-bottom:14px;">
+        <div style="background:rgba(13,17,23,0.75);padding:8px;border-radius:7px;border:1px solid var(--border);margin-bottom:14px;">
           <div style="color:var(--muted);font-size:11px;margin-bottom:4px;">Shadow Bot Actions</div>
           ${s.actionsTaken.map((a) => `<div style="font-size:12px;">• ${this.esc(a)}</div>`).join("") || `<div style="color:var(--muted);">Quietly maintained vitals near town.</div>`}
         </div>
@@ -304,23 +320,21 @@ export class TrueDayHud {
   }
 
   public showAutopsy(record: DeathRecord): void {
-    this.autopsyData = record;
-    this.activeModal = "autopsy";
     this.modalEl.style.display = "flex";
     const r = record;
     this.modalEl.innerHTML = `
-      <div class="panel" style="padding:20px;width:min(460px,92vw);border-color:rgba(248,81,73,0.5);">
+      <div class="panel" style="padding:20px;width:min(460px,94vw);max-height:86vh;overflow-y:auto;border-color:rgba(248,81,73,0.5);">
         <div class="badge badge-red" style="margin-bottom:8px;">PERMANENT DEATH • FORENSIC AUTOPSY</div>
         <h2 style="margin:0 0 4px 0;">${this.esc(r.name)} ${this.esc(r.familyName)}</h2>
         <div style="color:#ffa198;font-weight:600;margin-bottom:10px;">Cause: ${this.esc(r.cause)}</div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px;font-size:12px;">
-          <div style="background:#0d1117;padding:8px;border-radius:6px;border:1px solid var(--border);">
+          <div style="background:rgba(13,17,23,0.75);padding:8px;border-radius:7px;border:1px solid var(--border);">
             <div>Core Temp: <b>${(r.finalVitals.coreTempK - 273.15).toFixed(1)} °C</b></div>
             <div>Calories: <b>${Math.round(r.finalVitals.caloriesKcal)} kcal</b></div>
             <div>Hydration: <b>${Math.round(r.finalVitals.hydrationPct)}%</b></div>
             <div>Integrity: <b>${Math.round(r.finalVitals.bloodIntegrity)}%</b></div>
           </div>
-          <div style="background:#0d1117;padding:8px;border-radius:6px;border:1px solid var(--border);">
+          <div style="background:rgba(13,17,23,0.75);padding:8px;border-radius:7px;border:1px solid var(--border);">
             <div>Stress: <b>${Math.round(r.finalPsych.stress)}</b></div>
             <div>Morale: <b>${Math.round(r.finalPsych.morale)}</b></div>
             <div>Estate Items: <b>${r.inheritedItems} dropped</b></div>
@@ -338,23 +352,29 @@ export class TrueDayHud {
   }
 
   private closeModal(): void {
-    this.activeModal = "none";
     this.modalEl.style.display = "none";
   }
 
   public updateSnapshot(snap: WorldSnapshot, nearestStation: WorldStationSnapshot | null, nearestDistM: number): void {
     this.lastSnapshot = snap;
     this.lastLobby = snap.telemetry;
+    const now = performance.now();
+
     if (!this.inWorld) {
-      this.renderLobby();
+      if (now - this.lastLobbyRenderMs > 900) {
+        this.renderLobby(false);
+      }
       return;
     }
 
     const you = snap.entities.find((e) => e.id === snap.youId);
     if (!you) return;
 
-    this.renderTopRight(snap, you);
-    this.renderBottomLeft(you);
+    if (now - this.lastHudRenderMs > 420) {
+      this.renderTopRight(snap, you);
+      this.renderBottomLeft(you);
+      this.lastHudRenderMs = now;
+    }
     this.renderPrompt(you, nearestStation, nearestDistM);
 
     const activeStation = you.interactingStationId
@@ -362,10 +382,15 @@ export class TrueDayHud {
       : null;
     this.renderS3Overlay(activeStation);
 
-    if (this.showInspector) this.renderInspector();
+    if (this.showInspector && now - this.lastLobbyRenderMs > 450) {
+      this.renderInspector();
+      this.lastLobbyRenderMs = now;
+    }
   }
 
-  private renderLobby(): void {
+  private renderLobby(force: boolean): void {
+    if (!force && document.activeElement?.id === "newcomer-name") return;
+    this.lastLobbyRenderMs = performance.now();
     const l = this.lastLobby;
     const readyCards = l ? l.lineageCards.filter((c) => c.status === "READY_YOUNG_ADULT") : [];
     const childCards = l ? l.lineageCards.filter((c) => c.status === "AI_CHILD") : [];
@@ -374,32 +399,32 @@ export class TrueDayHud {
     const keepName = prevNameInput?.value ?? "Alex";
 
     this.lobbyEl.innerHTML = `
-      <div class="panel" style="width:min(680px,95vw);padding:24px;">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+      <div class="panel lobby-card" style="width:min(680px,96vw);padding:24px;">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:14px;flex-wrap:wrap;">
           <div>
             <h1 style="margin:0;font-size:24px;letter-spacing:-0.02em;">${WORLD_TITLE}</h1>
-            <div style="color:var(--muted);font-size:12px;">${WORLD_PHASE} • Single-Shard Persistent Multi-Scale Planet Spine</div>
+            <div style="color:var(--muted);font-size:12px;">Phase 0.5 • Single-Shard Persistent Multi-Scale Planet</div>
           </div>
           <span class="badge badge-green">LIVE 20 Hz SERVER</span>
         </div>
 
-        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:16px;">
-          <div style="background:#0d1117;padding:10px;border-radius:8px;border:1px solid var(--border);">
+        <div class="lobby-stats" style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:16px;">
+          <div style="background:rgba(13,17,23,0.72);padding:10px;border-radius:8px;border:1px solid var(--border);">
             <div style="color:var(--muted);font-size:10px;">WORLD CLOCK</div>
             <div class="mono" style="font-size:14px;font-weight:700;">${l ? this.formatClock(l.dayFraction) : "--:--"}</div>
             <div style="color:var(--muted);font-size:10px;">${l ? `${(l.ambientTempK - 273.15).toFixed(1)} °C` : "--"}</div>
           </div>
-          <div style="background:#0d1117;padding:10px;border-radius:8px;border:1px solid var(--border);">
+          <div style="background:rgba(13,17,23,0.72);padding:10px;border-radius:8px;border:1px solid var(--border);">
             <div style="color:var(--muted);font-size:10px;">CITIZENS</div>
             <div style="font-size:14px;font-weight:700;">${l ? `${l.humansCount}H • ${l.shadowBotsCount}SB • ${l.botmenCount}BM` : "--"}</div>
             <div style="color:var(--muted);font-size:10px;">${l ? `${l.childrenCount} maturing` : ""}</div>
           </div>
-          <div style="background:#0d1117;padding:10px;border-radius:8px;border:1px solid var(--border);">
+          <div style="background:rgba(13,17,23,0.72);padding:10px;border-radius:8px;border:1px solid var(--border);">
             <div style="color:var(--muted);font-size:10px;">SCALES (S0-S3)</div>
             <div style="font-size:14px;font-weight:700;">${l ? `S1:${l.activeCellsCount} • S3:${l.activeS3Count}` : "--"}</div>
             <div style="color:var(--muted);font-size:10px;">${l ? `${l.coldCellsCount} COLD cells` : ""}</div>
           </div>
-          <div style="background:#0d1117;padding:10px;border-radius:8px;border:1px solid var(--border);">
+          <div style="background:rgba(13,17,23,0.72);padding:10px;border-radius:8px;border:1px solid var(--border);">
             <div style="color:var(--muted);font-size:10px;">TOWN CHARTER</div>
             <div style="font-size:12px;font-weight:700;color:var(--green);margin-top:2px;">${l?.townCharterStatus ?? "ACTIVE"}</div>
           </div>
@@ -407,10 +432,10 @@ export class TrueDayHud {
 
         ${
           l?.canResume
-            ? `<div style="background:rgba(63,185,80,0.1);border:1px solid rgba(63,185,80,0.4);padding:12px;border-radius:8px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;">
+            ? `<div style="background:rgba(63,185,80,0.12);border:1px solid rgba(63,185,80,0.42);padding:12px;border-radius:8px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
                 <div>
                   <div style="font-weight:700;color:#7ee787;">Resume Living Character</div>
-                  <div style="color:var(--muted);font-size:12px;">${this.esc(l.resumeName ?? "Your avatar")} is currently live under Shadow Bot autonomy.</div>
+                  <div style="color:var(--muted);font-size:12px;">${this.esc(l.resumeName ?? "Your avatar")} is live under Shadow Bot autonomy.</div>
                 </div>
                 <button class="btn btn-primary" id="btn-resume">Resume</button>
               </div>`
@@ -421,11 +446,11 @@ export class TrueDayHud {
           <div style="font-size:11px;font-weight:700;color:var(--muted);margin-bottom:6px;text-transform:uppercase;">Claim Young-Adult Lineage (${readyCards.length} Ready • ${childCards.length} Maturing)</div>
           ${
             readyCards.length > 0
-              ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              ? `<div class="lobby-cards-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
                   ${readyCards
                     .map(
                       (c) => `
-                    <div style="background:#0d1117;border:1px solid var(--border);border-radius:8px;padding:10px;display:flex;justify-content:space-between;align-items:center;">
+                    <div style="background:rgba(13,17,23,0.72);border:1px solid var(--border);border-radius:8px;padding:10px;display:flex;justify-content:space-between;align-items:center;">
                       <div>
                         <div style="font-weight:700;">${this.esc(c.name)} ${this.esc(c.familyName)}</div>
                         <div style="color:var(--muted);font-size:11px;">Forage ${Math.round(c.skills.foragingRhythm * 100)}% • Fire ${Math.round(c.skills.firecraftPrecision * 100)}%</div>
@@ -435,12 +460,12 @@ export class TrueDayHud {
                     )
                     .join("")}
                 </div>`
-              : `<div style="color:var(--muted);font-size:12px;background:#0d1117;border:1px solid var(--border);padding:10px;border-radius:8px;">No Young Adults ready yet. ${childCards.length > 0 ? `${childCards.length} AI Child currently absorbing skills in Founders' Town.` : "Arrive as a newcomer to start a lineage."}</div>`
+              : `<div style="color:var(--muted);font-size:12px;background:rgba(13,17,23,0.72);border:1px solid var(--border);padding:10px;border-radius:8px;">No Young Adults ready yet. ${childCards.length > 0 ? `${childCards.length} AI Child currently absorbing skills in Founders' Town.` : "Arrive as a newcomer to start a lineage."}</div>`
           }
         </div>
 
-        <div style="border-top:1px solid var(--border);padding-top:14px;display:flex;gap:8px;align-items:center;">
-          <input type="text" id="newcomer-name" value="${this.esc(keepName)}" placeholder="Your character name" style="flex:1;" />
+        <div style="border-top:1px solid var(--border);padding-top:14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <input type="text" id="newcomer-name" value="${this.esc(keepName)}" placeholder="Your character name" style="flex:1;min-width:140px;" />
           <button class="btn btn-primary" id="btn-arrive">Arrive as Newcomer</button>
         </div>
       </div>
@@ -466,6 +491,49 @@ export class TrueDayHud {
     const altM = Math.max(0, lengthMetersI64(pos) - 2000);
     const ambientK = computeLocalAmbientTempK(snap.s0, you.up, altM);
     const inTown = you.jurisdictionId === "FOUNDERS_CHARTER";
+    const compact = this.isCompactViewport();
+
+    if (compact) {
+      this.hudTopRight.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
+          <span class="badge badge-blue">${you.activeScale}</span>
+          <button class="btn" id="btn-mobile-menu" style="padding:4px 8px;font-size:11px;">${this.mobileMenuOpen ? "Close" : "Menu"}</button>
+        </div>
+        ${
+          this.mobileMenuOpen
+            ? `<div style="display:flex;flex-direction:column;gap:5px;margin-top:8px;">
+                <span class="badge ${inTown ? "badge-green" : "badge-amber"}" style="justify-content:center;">${inTown ? "CHARTER" : "FOREST"}</span>
+                <div class="mono" style="font-size:10px;text-align:center;color:var(--muted);">${this.formatClock(snap.s0.dayFraction)} • ${(ambientK - 273.15).toFixed(0)}°C • ${altM.toFixed(0)}m</div>
+                <button class="btn" id="btn-ledger" style="padding:5px 8px;font-size:11px;">Ledger</button>
+                <button class="btn" id="btn-insp" style="padding:5px 8px;font-size:11px;">Inspector</button>
+                <button class="btn" id="btn-chat-open" style="padding:5px 8px;font-size:11px;">Chat</button>
+                <button class="btn btn-amber" id="btn-signoff" style="padding:5px 8px;font-size:11px;">Sign Off</button>
+              </div>`
+            : ""
+        }
+      `;
+      this.hudTopRight.querySelector("#btn-mobile-menu")!.addEventListener("click", () => {
+        this.mobileMenuOpen = !this.mobileMenuOpen;
+        this.renderTopRight(snap, you);
+      });
+      this.hudTopRight.querySelector("#btn-ledger")?.addEventListener("click", () => {
+        this.mobileMenuOpen = false;
+        this.toggleLedger();
+      });
+      this.hudTopRight.querySelector("#btn-insp")?.addEventListener("click", () => {
+        this.mobileMenuOpen = false;
+        this.toggleInspector();
+      });
+      this.hudTopRight.querySelector("#btn-chat-open")?.addEventListener("click", () => {
+        this.mobileMenuOpen = false;
+        const text = window.prompt("Spatial proximity chat (35m):");
+        if (text && text.trim()) this.actions.send({ type: "CHAT", text: text.trim() });
+      });
+      this.hudTopRight.querySelector("#btn-signoff")?.addEventListener("click", () => {
+        this.actions.send({ type: "SIGN_OFF" });
+      });
+      return;
+    }
 
     this.hudTopRight.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
@@ -502,59 +570,65 @@ export class TrueDayHud {
   private renderBottomLeft(you: EntitySnapshot): void {
     const coreC = you.bio.coreTempK - 273.15;
     const invHtml = you.inventory
-      .map((i) => `<button class="btn inv-item" data-kind="${i.kind}" style="padding:3px 7px;font-size:11px;">${i.kind.replace("_", " ")} <b>${i.qty}</b></button>`)
+      .map(
+        (i) =>
+          `<button class="btn inv-item" data-kind="${i.kind}" style="padding:3px 7px;font-size:10.5px;">${i.kind.replace("_", " ")} <b>${i.qty}</b></button>`
+      )
       .join("");
 
-    // Preserve chat input value & focus state
     const wasFocused = document.activeElement === this.chatInputEl;
     const prevDraft = this.chatInputEl?.value ?? "";
 
     this.hudBottomLeft.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-        <div><b>${this.esc(you.name)}</b> <span style="color:var(--muted);">${this.esc(you.familyName)}</span></div>
-        <div style="font-size:11px;color:#f2cc60;"><b>${you.coins}</b> coins • ${you.bio.heartRateBpm} bpm</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;gap:6px;">
+        <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"><b>${this.esc(you.name)}</b> <span style="color:var(--muted);font-size:11px;">${this.esc(you.familyName)}</span></div>
+        <div style="font-size:10.5px;color:#f2cc60;white-space:nowrap;"><b>${you.coins}</b>c • ${you.bio.heartRateBpm} bpm</div>
       </div>
       ${this.barRow("Core", `${coreC.toFixed(1)}°C`, Math.min(100, Math.max(0, (coreC - 28) * 10)), coreC < 35.5 ? "#f85149" : "#3fb950")}
       ${this.barRow("Energy", `${Math.round(you.bio.caloriesKcal)} kcal`, (you.bio.caloriesKcal / 2600) * 100, "#d29922")}
-      ${this.barRow("Hydration", `${Math.round(you.bio.hydrationPct)}%`, you.bio.hydrationPct, "#58a6ff")}
-      ${this.barRow("Integrity", `${Math.round(you.bio.bloodIntegrity)}%`, you.bio.bloodIntegrity, you.bio.bloodIntegrity < 40 ? "#f85149" : "#3fb950")}
-      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin:6px 0;font-size:10px;color:var(--muted);background:#0d1117;padding:5px 7px;border-radius:6px;">
+      ${this.barRow("Hydr.", `${Math.round(you.bio.hydrationPct)}%`, you.bio.hydrationPct, "#58a6ff")}
+      ${this.barRow("Integ.", `${Math.round(you.bio.bloodIntegrity)}%`, you.bio.bloodIntegrity, you.bio.bloodIntegrity < 40 ? "#f85149" : "#3fb950")}
+      <div class="hud-desktop-only" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin:6px 0;font-size:10px;color:var(--muted);background:rgba(13,17,23,0.68);padding:5px 7px;border-radius:6px;">
         <div>Stress <b style="color:${you.psych.stress > 55 ? "#ffa198" : "#e6edf3"}">${Math.round(you.psych.stress)}</b></div>
         <div>Social <b style="color:var(--text)">${Math.round(you.psych.socialNeed)}</b></div>
         <div>Sleep <b style="color:var(--text)">${Math.round(you.psych.sleepDebt)}</b></div>
       </div>
-      <div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px;">
+      <div class="hud-desktop-only" style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:6px;">
         ${invHtml}
-        <button class="btn" id="btn-forage" style="padding:3px 7px;font-size:11px;">[G] Forage</button>
+        <button class="btn" id="btn-forage" style="padding:3px 7px;font-size:10.5px;">[G] Forage</button>
       </div>
-      <div id="chat-log" style="font-size:11px;max-height:60px;overflow:hidden;margin-bottom:4px;"></div>
-      <input type="text" id="chat-input" value="${this.esc(prevDraft)}" placeholder="[Enter] Spatial proximity chat (35m)..." style="width:100%;padding:5px 8px;font-size:11px;" />
+      <div id="chat-log" class="hud-desktop-only" style="font-size:11px;max-height:58px;overflow:hidden;margin-bottom:4px;"></div>
+      <input type="text" id="chat-input" class="hud-desktop-only" value="${this.esc(prevDraft)}" placeholder="[Enter] Proximity chat (35m)..." style="width:100%;padding:5px 8px;font-size:11px;" />
     `;
 
     this.chatLogEl = this.hudBottomLeft.querySelector("#chat-log");
-    this.chatInputEl = this.hudBottomLeft.querySelector("#chat-input") as HTMLInputElement;
+    this.chatInputEl = this.hudBottomLeft.querySelector("#chat-input") as HTMLInputElement | null;
     if (this.chatLogEl && this.chatMessages.length) {
       this.chatLogEl.innerHTML = this.chatMessages
-        .map((m) => `<div style="margin-bottom:2px"><b style="color:#58a6ff">${this.esc(m.sender)}</b> <span style="color:#8b949e;font-size:10px">${m.dist.toFixed(0)}m</span>: ${this.esc(m.text)}</div>`)
+        .map(
+          (m) =>
+            `<div style="margin-bottom:2px"><b style="color:#58a6ff">${this.esc(m.sender)}</b> <span style="color:#8b949e;font-size:10px">${m.dist.toFixed(0)}m</span>: ${this.esc(m.text)}</div>`
+        )
         .join("");
     }
-    if (wasFocused) this.chatInputEl.focus();
+    if (this.chatInputEl) {
+      if (wasFocused) this.chatInputEl.focus();
+      this.chatInputEl.addEventListener("focus", () => this.actions.setTyping(true));
+      this.chatInputEl.addEventListener("blur", () => this.actions.setTyping(false));
+      this.chatInputEl.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          const txt = this.chatInputEl!.value.trim();
+          if (txt) this.actions.send({ type: "CHAT", text: txt });
+          this.chatInputEl!.value = "";
+          this.chatInputEl!.blur();
+        } else if (e.key === "Escape") {
+          this.chatInputEl!.blur();
+        }
+      });
+    }
 
-    this.chatInputEl.addEventListener("focus", () => this.actions.setTyping(true));
-    this.chatInputEl.addEventListener("blur", () => this.actions.setTyping(false));
-    this.chatInputEl.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        const txt = this.chatInputEl!.value.trim();
-        if (txt) this.actions.send({ type: "CHAT", text: txt });
-        this.chatInputEl!.value = "";
-        this.chatInputEl!.blur();
-      } else if (e.key === "Escape") {
-        this.chatInputEl!.blur();
-      }
-    });
-
-    this.hudBottomLeft.querySelector("#btn-forage")!.addEventListener("click", () => {
+    this.hudBottomLeft.querySelector("#btn-forage")?.addEventListener("click", () => {
       this.actions.send({ type: "FORAGE" });
     });
     this.hudBottomLeft.querySelectorAll(".inv-item").forEach((b) => {
@@ -570,15 +644,19 @@ export class TrueDayHud {
   private barRow(label: string, valText: string, pct: number, color: string): string {
     const w = Math.max(0, Math.min(100, pct));
     return `
-      <div style="display:flex;align-items:center;gap:6px;margin-bottom:3px;font-size:11px;">
-        <span style="width:54px;color:var(--muted);">${label}</span>
+      <div style="display:flex;align-items:center;gap:6px;margin-bottom:3px;font-size:10.5px;">
+        <span style="width:44px;color:var(--muted);">${label}</span>
         <div class="bar-track"><div class="bar-fill" style="width:${w}%;background:${color};"></div></div>
-        <span class="mono" style="width:58px;text-align:right;font-size:10px;">${valText}</span>
+        <span class="mono" style="width:52px;text-align:right;font-size:10px;">${valText}</span>
       </div>
     `;
   }
 
   private renderPrompt(you: EntitySnapshot, nearest: WorldStationSnapshot | null, distM: number): void {
+    if (this.isCompactViewport()) {
+      this.promptEl.style.display = "none";
+      return;
+    }
     if (you.interactingStationId) {
       this.promptEl.style.display = "block";
       this.promptEl.innerHTML = `<span class="badge badge-blue">S3 MICRO FOCUS</span> Press <b>[E]</b> to exit • World remains live`;
@@ -611,7 +689,7 @@ export class TrueDayHud {
         <h3 style="margin:0 0 8px 0;">${this.esc(station.name)}</h3>
         <div style="font-size:12px;margin-bottom:6px;">
           <div style="display:flex;justify-content:space-between;"><span>Temperature</span><b class="mono">${Math.round(h.temperatureK)} K (ign ${WOOD_IGNITION_TEMP_K} K)</b></div>
-          <div style="position:relative;height:8px;background:rgba(255,255,255,0.1);border-radius:4px;margin:4px 0 8px 0;">
+          <div style="position:relative;height:8px;background:rgba(255,255,255,0.12);border-radius:4px;margin:4px 0 8px 0;">
             <div style="width:${tempPct}%;height:100%;background:${h.ignited ? "#f0883e" : "#58a6ff"};border-radius:4px;"></div>
             <div style="position:absolute;left:${ignPct}%;top:-2px;bottom:-2px;width:2px;background:#fff;" title="573 K Ignition"></div>
           </div>
@@ -620,7 +698,7 @@ export class TrueDayHud {
           <div style="display:flex;justify-content:space-between;margin-bottom:3px;"><span>Burn Rate</span><b class="mono">${(h.burnRateKgPerS * 1000).toFixed(2)} g/s</b></div>
           <div style="display:flex;justify-content:space-between;margin-bottom:3px;"><span>Ash Conserved</span><b class="mono">${h.ashMassKg.toFixed(3)} kg</b></div>
           <div style="display:flex;justify-content:space-between;margin-bottom:6px;"><span>Radiant Output</span><b class="mono">${Math.round(h.radiantHeatWatts)} W</b></div>
-          <div style="background:#0d1117;padding:7px;border-radius:6px;border:1px solid var(--border);margin-bottom:8px;">
+          <div style="background:rgba(13,17,23,0.75);padding:7px;border-radius:6px;border:1px solid var(--border);margin-bottom:8px;">
             Cooking: <b>${h.cookingItem.toUpperCase()}</b> (${Math.round(Math.min(100, (h.cookProgress / 1.15) * 100))}%)
             <div style="font-size:10px;color:var(--muted);">raw → cooked (45%) → charred (115%)</div>
           </div>
@@ -675,8 +753,8 @@ export class TrueDayHud {
       .slice(0, 12)
       .map(
         (r) => `
-      <div style="background:#0d1117;border:1px solid var(--border);border-radius:6px;padding:8px;margin-bottom:6px;">
-        <div style="display:flex;justify-content:space-between;font-size:11px;">
+      <div style="background:rgba(13,17,23,0.75);border:1px solid var(--border);border-radius:7px;padding:8px;margin-bottom:6px;">
+        <div style="display:flex;justify-content:space-between;font-size:11px;gap:6px;flex-wrap:wrap;">
           <b>${r.id} • ${r.statute}</b>
           <span class="badge badge-red">${r.penalty} (${r.penaltyAmount})</span>
         </div>
@@ -687,22 +765,22 @@ export class TrueDayHud {
       .join("");
 
     this.ledgerEl.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
         <div>
           <h2 style="margin:0;">Town Legal Ledger</h2>
           <div style="color:var(--muted);font-size:11px;">Witness-evidence only • Zero omniscient police • Unclaimed Forest is lawless</div>
         </div>
         <button class="btn" id="btn-close-ledger">Close [L]</button>
       </div>
-      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px;">
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-bottom:12px;">
         ${FOUNDERS_STATUTES.map(
-          (s) => `<div style="background:#0d1117;border:1px solid var(--border);border-radius:6px;padding:8px;">
+          (s) => `<div style="background:rgba(13,17,23,0.75);border:1px solid var(--border);border-radius:7px;padding:8px;">
             <div style="font-weight:700;font-size:11px;color:#f2cc60;">${s.code}</div>
             <div style="font-size:11px;">${s.title}</div>
           </div>`
         ).join("")}
       </div>
-      <div style="display:flex;gap:6px;margin-bottom:12px;">
+      <div style="display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap;">
         <button class="btn btn-amber" id="btn-test-theft">Test Theft Here</button>
         <button class="btn btn-danger" id="btn-test-assault">Test Assault Here</button>
       </div>
@@ -729,12 +807,12 @@ export class TrueDayHud {
         <span class="badge badge-blue">ENGINEERING INSPECTOR [TAB]</span>
         <button class="btn" id="btn-close-insp" style="padding:2px 6px;font-size:10px;">×</button>
       </div>
-      <div class="mono" style="font-size:10px;background:#0d1117;padding:7px;border-radius:6px;border:1px solid var(--border);margin-bottom:8px;">
+      <div class="mono" style="font-size:10px;background:rgba(13,17,23,0.75);padding:7px;border-radius:6px;border:1px solid var(--border);margin-bottom:8px;">
         <div><b>Pos i64:</b> ${you ? formatCoordMm(deserializeVec3i64(you.pos)) : "N/A"}</div>
         <div><b>Origin:</b> ${this.latestOriginOffset}</div>
         <div><b>Tick:</b> ${snap?.tick ?? 0} • S0:${snap?.scaleCounts.s0 ?? 1} S1A:${snap?.scaleCounts.s1Active ?? 0} S1C:${snap?.scaleCounts.s1Cold ?? 0} S2:${snap?.scaleCounts.s2 ?? 0} S3:${snap?.scaleCounts.s3 ?? 0}</div>
       </div>
-      <div style="font-size:11px;background:#0d1117;padding:7px;border-radius:6px;border:1px solid var(--border);margin-bottom:8px;">
+      <div style="font-size:11px;background:rgba(13,17,23,0.75);padding:7px;border-radius:6px;border:1px solid var(--border);margin-bottom:8px;">
         <div style="font-weight:700;margin-bottom:3px;">S1 Cell: ${cell?.cellId ?? "N/A"}</div>
         <div>Fertility: <b>${cell ? (cell.soilFertility * 100).toFixed(1) : "--"}%</b> • Trees: <b>${cell ? cell.treeBiomass.toFixed(0) : "--"} kg</b></div>
         <div>Forage: <b>${cell ? cell.forageDensity.toFixed(1) : "--"} kg</b> • Wildlife: <b>${cell ? cell.wildlifePop.toFixed(1) : "--"}</b></div>
