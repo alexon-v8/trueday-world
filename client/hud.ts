@@ -403,7 +403,7 @@ export class TrueDayHud {
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:14px;flex-wrap:wrap;">
           <div>
             <h1 style="margin:0;font-size:24px;letter-spacing:-0.02em;">${WORLD_TITLE}</h1>
-            <div style="color:var(--muted);font-size:12px;">Phase 0.5 • Single-Shard Persistent Multi-Scale Planet</div>
+            <div style="color:var(--muted);font-size:12px;">Phase 0.6 • Single-Shard Persistent Multi-Scale Planet</div>
           </div>
           <span class="badge badge-green">LIVE 20 Hz SERVER</span>
         </div>

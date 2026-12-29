@@ -281,11 +281,11 @@ for (let z = 0; z < PATCH_SEGS; z++) {
     const c = (z + 1) * (PATCH_SEGS + 1) + x;
     const d = c + 1;
     localIndices[ptr++] = a;
-    localIndices[ptr++] = c;
-    localIndices[ptr++] = b;
     localIndices[ptr++] = b;
     localIndices[ptr++] = c;
+    localIndices[ptr++] = b;
     localIndices[ptr++] = d;
+    localIndices[ptr++] = c;
   }
 }
 localPatchGeo.setAttribute("position", new THREE.BufferAttribute(localPositions, 3));
@@ -424,7 +424,7 @@ function buildCurvedPlaza(): THREE.Mesh {
       const b = a + 1;
       const c = (ir + 1) * stride + is;
       const d = c + 1;
-      indices.push(a, b, c, b, d, c);
+      indices.push(a, c, b, b, c, d);
     }
   }
   geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));

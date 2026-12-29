@@ -857,12 +857,18 @@ export class TrueDayWorld {
         }
 
         // Radial gravity + jump + safe Orbit retro-thruster descent + kinetic fall damage
+        // Clamp physics integration dt so multi-second alarm()/catch-up steps never spike gravity
+        const physDt = Math.min(0.25, Math.max(0.0, dtS));
         const nextTerrain = sampleTerrain(nextDir);
         const g = computeGravityMs2(altitudeM);
         if (wantsJump && altitudeM <= 0.15) {
           ent.radialVelMs = JUMP_VELOCITY_MS;
         }
-        ent.radialVelMs -= g * dtS;
+        if (altitudeM > 0.01 || ent.radialVelMs > 0) {
+          ent.radialVelMs -= g * physDt;
+        } else {
+          ent.radialVelMs = 0;
+        }
 
         const hasOrbitGrace = (ent.orbitDescentGraceS ?? 0) > 0;
         if (hasOrbitGrace && altitudeM > 0) {
@@ -872,7 +878,7 @@ export class TrueDayWorld {
           }
         }
 
-        let nextAltM = altitudeM + ent.radialVelMs * dtS;
+        let nextAltM = altitudeM + ent.radialVelMs * physDt;
         if (nextAltM <= 0) {
           const impactSpeed = Math.abs(ent.radialVelMs);
           if (!hasOrbitGrace && impactSpeed > FALL_DAMAGE_THRESHOLD_MS) {
@@ -890,7 +896,7 @@ export class TrueDayWorld {
           nextAltM = 0;
           ent.radialVelMs = 0;
         } else if (hasOrbitGrace && altitudeM <= 25) {
-          ent.orbitDescentGraceS = Math.max(0, (ent.orbitDescentGraceS ?? 0) - dtS);
+          ent.orbitDescentGraceS = Math.max(0, (ent.orbitDescentGraceS ?? 0) - physDt);
         }
         ent.pos = projectToSphereRadiusI64(nextDir, nextTerrain.surfaceRadiusMm + BigInt(Math.round(nextAltM * 1000)));
         altitudeM = nextAltM;

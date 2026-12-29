@@ -144,8 +144,8 @@ export class TrueDayPlanetDO implements DurableObject {
 
   async alarm(): Promise<void> {
     const world = await this.ensureWorld();
-    // Advance closed-form catch-up tick when woken by alarm (e.g., zero clients online)
-    world.step(5.0, Date.now());
+    // Advance safely when woken by alarm (e.g., zero clients online)
+    world.step(0.05, Date.now());
     await this.persistNow();
     await this.state.storage.setAlarm(Date.now() + 60_000);
   }
