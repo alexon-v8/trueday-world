@@ -156,3 +156,61 @@ describe("S3 Micro Hearth Chemistry & Conservation", () => {
     expect(hearth.cookingItem).toBe("charred");
   });
 });
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { PersistenceManager } from "../server/persistence";
+import { TrueDayWorld } from "../server/world";
+import { normalizeI64, projectToSphereRadiusI64 } from "../shared/coords";
+import { sampleTerrain } from "../shared/terrain";
+
+describe("Safe Orbit Descent vs Real Fall Damage", () => {
+  it("lands safely with bloodIntegrity === 100 after Orbit toggle-off, while unassisted 15 m/s fall deals trauma", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "trueday-orbit-"));
+    const world = new TrueDayWorld(new PersistenceManager(tmpDir));
+    const p = world.createHumanForNewcomer("tok_orbit_safe", "Pilot", "Vance");
+
+    // 1. Toggle Orbit ON and ascend
+    world.handleClientMessage(p.id, {
+      type: "INPUT",
+      forward: 0,
+      strafe: 0,
+      yaw: 0,
+      pitch: 0,
+      sprint: false,
+      jump: false,
+      orbitMode: true
+    });
+    for (let i = 0; i < 60; i++) world.step(0.05);
+
+    // 2. Toggle Orbit OFF and descend cleanly to surface
+    world.handleClientMessage(p.id, {
+      type: "INPUT",
+      forward: 0,
+      strafe: 0,
+      yaw: 0,
+      pitch: 0,
+      sprint: false,
+      jump: false,
+      orbitMode: false
+    });
+    for (let i = 0; i < 2000; i++) {
+      world.step(0.05);
+      if (p.radialVelMs === 0 && (p.orbitDescentGraceS ?? 0) === 0 && i > 20) break;
+    }
+    expect(p.bio.bloodIntegrity).toBe(100);
+
+    // 3. Unassisted 15 m/s cliff fall MUST deal realistic trauma damage
+    const dir = normalizeI64(p.pos);
+    const t = sampleTerrain(dir);
+    p.orbitDescentGraceS = 0;
+    p.orbitMode = false;
+    p.pos = projectToSphereRadiusI64(dir, t.surfaceRadiusMm + 1000n);
+    p.radialVelMs = -15.0;
+    world.step(0.1);
+    expect(p.bio.bloodIntegrity).toBeLessThan(100);
+
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+});

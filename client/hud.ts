@@ -494,6 +494,14 @@ export class TrueDayHud {
     const compact = this.isCompactViewport();
 
     if (compact) {
+      const mobileInvHtml = you.inventory
+        .filter((i) => i.kind === "berries" || i.kind === "cooked_food" || i.kind === "water_flask")
+        .map(
+          (i) =>
+            `<button class="btn m-inv-item" data-kind="${i.kind}" style="padding:4px 6px;font-size:10.5px;">${i.kind.replace("_", " ")} <b>${i.qty}</b></button>`
+        )
+        .join("");
+
       this.hudTopRight.innerHTML = `
         <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
           <span class="badge badge-blue">${you.activeScale}</span>
@@ -501,13 +509,25 @@ export class TrueDayHud {
         </div>
         ${
           this.mobileMenuOpen
-            ? `<div style="display:flex;flex-direction:column;gap:5px;margin-top:8px;">
+            ? `<div style="display:flex;flex-direction:column;gap:5px;margin-top:8px;min-width:142px;">
                 <span class="badge ${inTown ? "badge-green" : "badge-amber"}" style="justify-content:center;">${inTown ? "CHARTER" : "FOREST"}</span>
-                <div class="mono" style="font-size:10px;text-align:center;color:var(--muted);">${this.formatClock(snap.s0.dayFraction)} • ${(ambientK - 273.15).toFixed(0)}°C • ${altM.toFixed(0)}m</div>
-                <button class="btn" id="btn-ledger" style="padding:5px 8px;font-size:11px;">Ledger</button>
-                <button class="btn" id="btn-insp" style="padding:5px 8px;font-size:11px;">Inspector</button>
-                <button class="btn" id="btn-chat-open" style="padding:5px 8px;font-size:11px;">Chat</button>
-                <button class="btn btn-amber" id="btn-signoff" style="padding:5px 8px;font-size:11px;">Sign Off</button>
+                <div class="mono" style="font-size:10px;text-align:center;color:var(--muted);white-space:nowrap;">${this.formatClock(snap.s0.dayFraction)} • ${(ambientK - 273.15).toFixed(0)}°C • ${altM.toFixed(0)}m</div>
+                <button class="btn" id="btn-m-orbit" style="padding:5px 8px;font-size:11px;">${you.orbitMode ? "Descend [F]" : "Orbit [F]"}</button>
+                <button class="btn" id="btn-m-forage" style="padding:5px 8px;font-size:11px;">Forage [G]</button>
+                ${
+                  mobileInvHtml
+                    ? `<div style="border-top:1px solid var(--border);padding-top:5px;display:flex;flex-direction:column;gap:4px;">
+                        <div style="font-size:9.5px;color:var(--muted);text-transform:uppercase;font-weight:700;">Bag</div>
+                        ${mobileInvHtml}
+                      </div>`
+                    : ""
+                }
+                <div style="border-top:1px solid var(--border);padding-top:5px;display:flex;flex-direction:column;gap:4px;">
+                  <button class="btn" id="btn-ledger" style="padding:5px 8px;font-size:11px;">Ledger</button>
+                  <button class="btn" id="btn-insp" style="padding:5px 8px;font-size:11px;">Inspector</button>
+                  <button class="btn" id="btn-chat-open" style="padding:5px 8px;font-size:11px;">Chat</button>
+                  <button class="btn btn-amber" id="btn-signoff" style="padding:5px 8px;font-size:11px;">Sign Off</button>
+                </div>
               </div>`
             : ""
         }
@@ -515,6 +535,21 @@ export class TrueDayHud {
       this.hudTopRight.querySelector("#btn-mobile-menu")!.addEventListener("click", () => {
         this.mobileMenuOpen = !this.mobileMenuOpen;
         this.renderTopRight(snap, you);
+      });
+      this.hudTopRight.querySelector("#btn-m-orbit")?.addEventListener("click", () => {
+        this.mobileMenuOpen = false;
+        this.actions.toggleOrbit();
+      });
+      this.hudTopRight.querySelector("#btn-m-forage")?.addEventListener("click", () => {
+        this.actions.send({ type: "FORAGE" });
+      });
+      this.hudTopRight.querySelectorAll(".m-inv-item").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const k = btn.getAttribute("data-kind");
+          if (k === "berries" || k === "cooked_food" || k === "water_flask") {
+            this.actions.send({ type: "CONSUME_ITEM", kind: k });
+          }
+        });
       });
       this.hudTopRight.querySelector("#btn-ledger")?.addEventListener("click", () => {
         this.mobileMenuOpen = false;
@@ -645,9 +680,9 @@ export class TrueDayHud {
     const w = Math.max(0, Math.min(100, pct));
     return `
       <div style="display:flex;align-items:center;gap:6px;margin-bottom:3px;font-size:10.5px;">
-        <span style="width:44px;color:var(--muted);">${label}</span>
+        <span style="width:42px;color:var(--muted);flex-shrink:0;">${label}</span>
         <div class="bar-track"><div class="bar-fill" style="width:${w}%;background:${color};"></div></div>
-        <span class="mono" style="width:52px;text-align:right;font-size:10px;">${valText}</span>
+        <span class="mono" style="min-width:56px;text-align:right;font-size:10px;white-space:nowrap;flex-shrink:0;">${valText}</span>
       </div>
     `;
   }

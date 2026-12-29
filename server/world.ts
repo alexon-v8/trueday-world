@@ -88,6 +88,7 @@ export interface WorldEntity {
   isMoving: boolean;
   isSprinting: boolean;
   orbitMode: boolean;
+  orbitDescentGraceS?: number;
   jurisdictionId: JurisdictionId;
   activeScale: ScaleTier;
   bio: BiologyState;
@@ -855,17 +856,26 @@ export class TrueDayWorld {
           }
         }
 
-        // Radial gravity + jump + kinetic fall damage
+        // Radial gravity + jump + safe Orbit retro-thruster descent + kinetic fall damage
         const nextTerrain = sampleTerrain(nextDir);
         const g = computeGravityMs2(altitudeM);
         if (wantsJump && altitudeM <= 0.15) {
           ent.radialVelMs = JUMP_VELOCITY_MS;
         }
         ent.radialVelMs -= g * dtS;
+
+        const hasOrbitGrace = (ent.orbitDescentGraceS ?? 0) > 0;
+        if (hasOrbitGrace && altitudeM > 0) {
+          const maxDown = altitudeM > 25 ? -18.0 : -4.0;
+          if (ent.radialVelMs < maxDown) {
+            ent.radialVelMs = maxDown;
+          }
+        }
+
         let nextAltM = altitudeM + ent.radialVelMs * dtS;
         if (nextAltM <= 0) {
           const impactSpeed = Math.abs(ent.radialVelMs);
-          if (impactSpeed > FALL_DAMAGE_THRESHOLD_MS) {
+          if (!hasOrbitGrace && impactSpeed > FALL_DAMAGE_THRESHOLD_MS) {
             const dmg = (impactSpeed - FALL_DAMAGE_THRESHOLD_MS) * 14;
             ent.bio.bloodIntegrity = Math.max(0, ent.bio.bloodIntegrity - dmg);
             this.callbacks?.sendToEntity(ent.id, {
@@ -874,8 +884,13 @@ export class TrueDayWorld {
               message: `Fall impact (${impactSpeed.toFixed(1)} m/s): -${Math.round(dmg)} integrity`
             });
           }
+          if (hasOrbitGrace) {
+            ent.orbitDescentGraceS = 0;
+          }
           nextAltM = 0;
           ent.radialVelMs = 0;
+        } else if (hasOrbitGrace && altitudeM <= 25) {
+          ent.orbitDescentGraceS = Math.max(0, (ent.orbitDescentGraceS ?? 0) - dtS);
         }
         ent.pos = projectToSphereRadiusI64(nextDir, nextTerrain.surfaceRadiusMm + BigInt(Math.round(nextAltM * 1000)));
         altitudeM = nextAltM;
@@ -960,7 +975,11 @@ export class TrueDayWorld {
         ent.pitch = Math.max(-1.45, Math.min(1.45, Number.isFinite(msg.pitch) ? msg.pitch : ent.pitch));
         ent.inputSprint = Boolean(msg.sprint);
         if (msg.jump) ent.inputJump = true;
-        ent.orbitMode = Boolean(msg.orbitMode);
+        const nextOrbit = Boolean(msg.orbitMode);
+        if (ent.orbitMode && !nextOrbit) {
+          ent.orbitDescentGraceS = 8.0;
+        }
+        ent.orbitMode = nextOrbit;
         break;
       }
       case "INTERACT_S3": {

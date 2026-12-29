@@ -82,7 +82,8 @@ export class InputController {
       this.touchStrafe = 0;
       this.joyTouchId = null;
       this.lookTouchId = null;
-      if (this.joyBaseEl) this.joyBaseEl.style.display = "none";
+      if (this.joyBaseEl) this.joyBaseEl.classList.remove("active");
+      if (this.joyKnobEl) this.joyKnobEl.style.transform = "translate(0px, 0px)";
     }
   }
 
@@ -97,8 +98,6 @@ export class InputController {
 
   public toggleOrbit(): void {
     this.orbitMode = !this.orbitMode;
-    const orbitBtn = document.getElementById("tc-orbit");
-    if (orbitBtn) orbitBtn.classList.toggle("active", this.orbitMode);
     this.cb.onOrbitToggle(this.orbitMode);
   }
 
@@ -181,12 +180,14 @@ export class InputController {
           this.cb.onUnlockAudio();
           if (!this.inWorld || this.disabledForTyping || this.joyTouchId !== null) return;
           const t = e.changedTouches[0];
+          const rect = this.joyZoneEl!.getBoundingClientRect();
           this.joyTouchId = t.identifier;
           this.joyOriginX = t.clientX;
           this.joyOriginY = t.clientY;
-          this.joyBaseEl!.style.display = "block";
-          this.joyBaseEl!.style.left = `${t.clientX}px`;
-          this.joyBaseEl!.style.top = `${t.clientY}px`;
+          this.joyBaseEl!.classList.add("active");
+          this.joyBaseEl!.style.left = `${t.clientX - rect.left}px`;
+          this.joyBaseEl!.style.top = `${t.clientY - rect.top}px`;
+          this.joyBaseEl!.style.bottom = "auto";
           this.joyKnobEl!.style.transform = `translate(0px, 0px)`;
           e.preventDefault();
         },
@@ -222,7 +223,11 @@ export class InputController {
             this.joyTouchId = null;
             this.touchForward = 0;
             this.touchStrafe = 0;
-            this.joyBaseEl!.style.display = "none";
+            this.joyBaseEl!.classList.remove("active");
+            this.joyBaseEl!.style.left = "78px";
+            this.joyBaseEl!.style.top = "auto";
+            this.joyBaseEl!.style.bottom = "62px";
+            this.joyKnobEl!.style.transform = "translate(0px, 0px)";
           }
         }
       };
