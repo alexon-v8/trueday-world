@@ -36,12 +36,13 @@
 - `Tab` — Toggle **Engineering Inspector** (`Vec3i64` mm coords, S1 cell metrics, Phase 0 debug triggers)
 - `Enter` — Spatial proximity text chat (`35 m` range)
 
-### Mobile & Tablet (Touch Controls)
-- Touch devices automatically display translucent on-screen controls:
-  - **Left Thumb Joystick** — Smooth movement (push to outer edge to sprint)
+### Mobile & Tablet (Touch Controls — Portrait & Landscape)
+- Touch devices automatically display translucent on-screen controls with dedicated portrait and compact landscape HUD layouts:
+  - **Left Thumb Joystick** — Smooth movement (subtle idle hint ring; push to outer edge to sprint)
   - **Right Screen Drag** — Smooth camera yaw/pitch look
-  - **Action Buttons** — `Jump`, `E` (Interact/S3), `B` (Build), `F` (Orbit), `Sprint`
-  - **Collapsible Menu** — Quick access to Ledger, Chat, Sign Off, and Inspector on narrow screens
+  - **Action Buttons** — `Jump`, `E` (Interact/S3), `B` (Build), `Sprint`
+  - **Fullscreen / Landscape (`⛶`)** — 1-tap fullscreen and landscape orientation lock (where supported)
+  - **Collapsible Menu** — Quick access to **Orbit / Descend**, **Inventory / Bag** (consume berries, cooked food, water flasks, **Forage**), Ledger, Chat, Sign Off, and Inspector on narrow/landscape screens
 
 ---
 
@@ -49,8 +50,8 @@
 
 ```bash
 npm install
-npm run test      # Run Vitest suite (S0 precision, S1 COLD catch-up, S3 conservation, legal, 24h ecology, persistence)
-npm run build     # TypeScript typecheck (tsc --noEmit) + Vite production bundle (client/dist < 2 MB)
+npm run test      # Run all 10 Vitest tests (S0 precision, safe Orbit descent, S1 COLD catch-up, S3 conservation, legal, 24h ecology, persistence)
+npm run build     # TypeScript typecheck (tsc --noEmit) + Vite production bundle (~624 KB, zero external assets)
 npm run dev       # Concurrent authoritative server (:8080) + Vite client (:5173)
 ```
 
@@ -66,6 +67,8 @@ npm run dev       # Concurrent authoritative server (:8080) + Vite client (:5173
 ## Roadmap
 - **Phase 0** — Multi-scale single-shard planet spine (`S0`–`S3`), Botmen, Shadow Bots, witness law, lineage, Cloudflare DO deployment.
 - **Phase 0.5** — Zero-asset procedural 3D visual overhaul (`ACESFilmic`, soft shadows, GLSL sky/water/wind, `CanvasTexture` detail, articulated characters), mobile touch UI, `README.md`, and GitHub Pages mirror.
+- **Phase 0.6** — Dual-layer high-res curved local terrain patch, procedural grass/cobblestone/timber/shingle/masonry textures, spring-safe prop culling, grounded timber architecture, and safe retro-thruster Orbit descent (with unit test coverage and `alarm()` physics step clamping).
+- **Phase 0.7** — Fixed horizontal look direction, 60 FPS optimizations (`InstancedMesh` batching, smooth interpolation/dead-reckoning, zero per-frame allocations, mobile `PCFShadowMap`), dedicated mobile landscape HUD + 1-tap Fullscreen/Landscape button, modern Founders' Town streetscape (curved asphalt road loop, raised concrete sidewalks, 4 grounded landmarks, sculpted clearcoat parked cars, streetlamps, benches, drifting GLSL clouds, `PMREMGenerator` sky IBL), realistic ~1.76 m human rigs with 2-segment articulated limbs, and reload HUD recovery.
 - **Phase 1** — Expanded crafting recipes, modular shelters, weather & precipitation coupling to S1 soil moisture.
 - **Phase 2** — Opt-in WebRTC spatial voice, household trade/contracts, and expanded charter governance.
 - **Phase 3** — High-altitude orbital stations, richer terrain LOD, and advanced PBR shaders.
