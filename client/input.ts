@@ -165,7 +165,7 @@ export class InputController {
       } else {
         return;
       }
-      this.yaw -= dx * 0.0024;
+      this.yaw += dx * 0.0024;
       this.pitch = Math.max(-1.35, Math.min(1.35, this.pitch - dy * 0.0024));
     });
   }
@@ -260,7 +260,7 @@ export class InputController {
           const dy = t.clientY - this.lookLastY;
           this.lookLastX = t.clientX;
           this.lookLastY = t.clientY;
-          this.yaw -= dx * 0.0046;
+          this.yaw += dx * 0.0046;
           this.pitch = Math.max(-1.35, Math.min(1.35, this.pitch - dy * 0.0042));
           e.preventDefault();
         }

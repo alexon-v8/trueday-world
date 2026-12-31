@@ -12,12 +12,12 @@
       type="image/svg+xml"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%230d1117'/%3E%3Ccircle cx='32' cy='32' r='20' fill='%232c5c32'/%3E%3Cpath d='M12 32a20 20 0 0 1 40 0c-8-6-18-8-40 0z' fill='%2358a6ff'/%3E%3Ccircle cx='44' cy='20' r='5' fill='%23f2cc60'/%3E%3C/svg%3E"
     />
-    <title>TrueDay — Phase 0.6 Multi-Scale Planet Spine</title>
+    <title>TrueDay — Phase 0.7 Multi-Scale Planet Spine</title>
     <style>
       :root {
         --bg: #0d1117;
-        --panel: rgba(13, 17, 23, 0.78);
-        --panel-solid: #161b22;
+        --panel: rgba(13, 17, 23, 0.8);
+        --panel-mobile: rgba(13, 17, 23, 0.86);
         --border: rgba(240, 246, 252, 0.16);
         --text: #e6edf3;
         --muted: #8b949e;
@@ -74,7 +74,7 @@
         box-shadow: 0 10px 32px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.06);
       }
       .btn {
-        background: rgba(33, 38, 45, 0.92);
+        background: rgba(33, 38, 45, 0.94);
         color: var(--text);
         border: 1px solid var(--border);
         border-radius: 8px;
@@ -83,14 +83,14 @@
         font-size: 12px;
         font-weight: 600;
         cursor: pointer;
-        transition: background 0.15s, border-color 0.15s, transform 0.08s;
+        transition: background 0.12s, border-color 0.12s, transform 0.08s;
       }
       .btn:hover {
         background: #30363d;
         border-color: rgba(240, 246, 252, 0.34);
       }
       .btn:active {
-        transform: scale(0.97);
+        transform: scale(0.96);
       }
       .btn-primary {
         background: #238636;
@@ -143,7 +143,7 @@
         font-family: var(--mono);
       }
       input[type="text"] {
-        background: rgba(13, 17, 23, 0.9);
+        background: rgba(13, 17, 23, 0.92);
         color: var(--text);
         border: 1px solid var(--border);
         border-radius: 7px;
@@ -165,7 +165,6 @@
       .bar-fill {
         height: 100%;
         border-radius: 999px;
-        transition: width 0.2s;
       }
       #world-labels {
         position: fixed;
@@ -179,14 +178,12 @@
         transform: translate(-50%, -100%);
         padding: 2px 7px;
         border-radius: 999px;
-        background: rgba(13, 17, 23, 0.68);
-        backdrop-filter: blur(4px);
+        background: rgba(13, 17, 23, 0.72);
         border: 1px solid rgba(255, 255, 255, 0.16);
         font-size: 10.5px;
         font-weight: 600;
         white-space: nowrap;
         color: var(--text);
-        transition: opacity 0.15s;
       }
       #crosshair {
         position: fixed;
@@ -203,7 +200,7 @@
         box-shadow: 0 0 6px rgba(0, 0, 0, 0.65);
       }
 
-      /* Mobile touch controls overlay (only shown on touch devices inside the world) */
+      /* Mobile touch controls overlay */
       #touch-controls {
         position: fixed;
         inset: 0;
@@ -215,25 +212,24 @@
         position: fixed;
         left: 0;
         bottom: 0;
-        width: 44vw;
-        height: 46vh;
+        width: 42vw;
+        height: 48vh;
         pointer-events: auto;
         touch-action: none;
       }
       #touch-joystick-base {
         position: absolute;
-        width: 112px;
-        height: 112px;
-        margin-left: -56px;
-        margin-top: -56px;
+        width: 96px;
+        height: 96px;
+        margin-left: -48px;
+        margin-top: -48px;
         border-radius: 50%;
-        background: rgba(13, 17, 23, 0.34);
+        background: rgba(13, 17, 23, 0.42);
         border: 1.5px solid rgba(230, 237, 243, 0.34);
-        backdrop-filter: blur(4px);
-        left: 78px;
-        bottom: 62px;
-        opacity: 0.28;
-        transition: opacity 0.14s ease;
+        left: calc(72px + var(--safe-left));
+        bottom: calc(20px + var(--safe-bottom));
+        opacity: 0.32;
+        transition: opacity 0.12s ease;
         display: block;
         pointer-events: none;
       }
@@ -244,49 +240,58 @@
         position: absolute;
         left: 50%;
         top: 50%;
-        width: 44px;
-        height: 44px;
-        margin-left: -22px;
-        margin-top: -22px;
+        width: 38px;
+        height: 38px;
+        margin-left: -19px;
+        margin-top: -19px;
         border-radius: 50%;
-        background: rgba(88, 166, 255, 0.62);
-        border: 1.5px solid rgba(255, 255, 255, 0.65);
+        background: rgba(88, 166, 255, 0.68);
+        border: 1.5px solid rgba(255, 255, 255, 0.68);
       }
       #touch-actions {
         position: fixed;
-        right: calc(14px + var(--safe-right));
+        right: calc(18px + var(--safe-right));
         bottom: calc(18px + var(--safe-bottom));
         display: grid;
-        grid-template-columns: repeat(2, 54px);
-        gap: 8px;
+        grid-template-columns: repeat(2, 48px);
+        gap: 9px;
         pointer-events: auto;
       }
       .touch-btn {
-        width: 54px;
-        height: 54px;
+        width: 48px;
+        height: 48px;
         border-radius: 50%;
-        border: 1px solid rgba(240, 246, 252, 0.28);
-        background: rgba(13, 17, 23, 0.62);
+        border: 1px solid rgba(240, 246, 252, 0.3);
+        background: rgba(13, 17, 23, 0.68);
         color: var(--text);
         font-family: var(--font);
         font-size: 11px;
         font-weight: 700;
-        backdrop-filter: blur(6px);
         display: flex;
         align-items: center;
         justify-content: center;
         touch-action: manipulation;
       }
       .touch-btn.active {
-        background: rgba(88, 166, 255, 0.45);
+        background: rgba(88, 166, 255, 0.5);
         border-color: var(--blue);
       }
 
-      /* Responsive mobile layout */
-      @media (max-width: 767px) {
+      /* Mobile / Coarse-Pointer Performance & Compact Layout (no backdrop blur stalls!) */
+      @media (max-width: 960px), (max-height: 540px), (pointer: coarse) {
+        .panel,
+        .lobby-backdrop,
+        .modal-backdrop,
+        .entity-tag {
+          backdrop-filter: none !important;
+          -webkit-backdrop-filter: none !important;
+        }
+        .panel {
+          background: var(--panel-mobile);
+        }
         .lobby-card {
-          padding: 16px !important;
-          max-height: calc(100vh - 28px - var(--safe-top) - var(--safe-bottom));
+          padding: 14px 16px !important;
+          max-height: calc(100vh - 20px - var(--safe-top) - var(--safe-bottom));
           overflow-y: auto;
         }
         .lobby-stats {
@@ -296,35 +301,79 @@
           grid-template-columns: 1fr !important;
         }
         .hud-bottom-left {
-          width: min(232px, 60vw) !important;
-          padding: 7px 9px !important;
+          width: auto !important;
+          min-width: 196px;
+          max-width: 60vw;
+          padding: 6px 9px !important;
           bottom: auto !important;
-          top: calc(10px + var(--safe-top)) !important;
-          left: calc(10px + var(--safe-left)) !important;
+          top: calc(8px + var(--safe-top)) !important;
+          left: calc(8px + var(--safe-left)) !important;
         }
         .hud-top-right {
           min-width: auto !important;
-          padding: 7px 9px !important;
-          top: calc(10px + var(--safe-top)) !important;
-          right: calc(10px + var(--safe-right)) !important;
+          padding: 5px 8px !important;
+          top: calc(8px + var(--safe-top)) !important;
+          right: calc(8px + var(--safe-right)) !important;
           max-width: 44vw;
         }
         .hud-desktop-only {
           display: none !important;
+        }
+        .hud-toast-stack {
+          top: calc(102px + var(--safe-top)) !important;
         }
         .s3-panel {
           right: calc(10px + var(--safe-right)) !important;
           left: calc(10px + var(--safe-left)) !important;
           width: auto !important;
           top: auto !important;
-          bottom: calc(12px + var(--safe-bottom)) !important;
+          bottom: calc(10px + var(--safe-bottom)) !important;
           transform: none !important;
-          max-height: 55vh;
+          max-height: 58vh;
           overflow-y: auto;
         }
         #crosshair {
           width: 7px;
           height: 7px;
+        }
+      }
+
+      /* Dedicated Ultra-Slim Mobile Landscape HUD (844x390, 915x412, etc.) */
+      @media (orientation: landscape) and (max-height: 540px) {
+        .lobby-stats {
+          grid-template-columns: repeat(4, 1fr) !important;
+        }
+        .lobby-cards-grid {
+          grid-template-columns: repeat(2, 1fr) !important;
+        }
+        .hud-bottom-left {
+          padding: 4px 8px !important;
+          max-width: 56vw;
+        }
+        .hud-vitals-grid {
+          display: grid !important;
+          grid-template-columns: 1fr 1fr;
+          column-gap: 10px;
+          row-gap: 1px;
+        }
+        .hud-toast-stack {
+          top: calc(56px + var(--safe-top)) !important;
+        }
+        #touch-joystick-base {
+          left: calc(72px + var(--safe-left));
+          bottom: calc(20px + var(--safe-bottom));
+        }
+        #touch-actions {
+          right: calc(18px + var(--safe-right));
+          bottom: calc(16px + var(--safe-bottom));
+          gap: 7px;
+        }
+        .s3-panel {
+          left: auto !important;
+          width: min(300px, 46vw) !important;
+          top: calc(52px + var(--safe-top)) !important;
+          bottom: auto !important;
+          max-height: calc(100vh - 68px - var(--safe-top) - var(--safe-bottom));
         }
       }
     </style>
