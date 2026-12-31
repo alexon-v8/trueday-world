@@ -469,7 +469,7 @@ function buildCurvedRing(innerR: number, outerR: number, elevOffset: number, seg
       const b = a + 1;
       const c = a + 2;
       const d = a + 3;
-      indices.push(a, c, b, b, c, d);
+      indices.push(a, b, c, c, b, d);
     }
   }
   geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
@@ -522,9 +522,9 @@ function buildCurvedPlaza(): THREE.Mesh {
 planetGroup.add(buildCurvedPlaza());
 
 // Paved Asphalt Road Loop (r = 22..29 m) + Raised Concrete Sidewalks (inner 19..22, outer 29..32)
-planetGroup.add(buildCurvedRing(22.0, 29.0, 0.05, 64, asphaltMat, 1.0));
-planetGroup.add(buildCurvedRing(19.2, 22.0, 0.09, 64, concreteMat, 2.0));
-planetGroup.add(buildCurvedRing(29.0, 31.8, 0.09, 64, concreteMat, 2.0));
+planetGroup.add(buildCurvedRing(22.0, 29.0, 0.08, 64, asphaltMat, 1.0));
+planetGroup.add(buildCurvedRing(19.2, 22.0, 0.13, 64, concreteMat, 2.0));
+planetGroup.add(buildCurvedRing(29.0, 31.8, 0.13, 64, concreteMat, 2.0));
 
 // --- Helper to Anchor a Group onto Founders' Town Surface ---
 function placeOnTownSurface(obj: THREE.Object3D, eastM: number, northM: number, yawRad = 0, elevOff = 0): void {

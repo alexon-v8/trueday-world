@@ -82,6 +82,7 @@ export class TrueDayHud {
   private lastLobbyRenderMs = 0;
   private lastInspectorRenderMs = 0;
   private lastS3Key = "";
+  private missingYouCount = 0;
 
   private vitalsRefs: VitalsRefs | null = null;
   private topRefs: TopRightRefs | null = null;
@@ -256,8 +257,8 @@ export class TrueDayHud {
   public setInWorld(inWorld: boolean): void {
     this.inWorld = inWorld;
     this.lobbyEl.style.display = inWorld ? "none" : "flex";
-    this.hudTopRight.style.display = inWorld ? "block" : "none";
-    this.hudBottomLeft.style.display = inWorld ? "block" : "none";
+    this.hudTopRight.style.display = inWorld && this.hudTopRight.childElementCount > 0 ? "block" : "none";
+    this.hudBottomLeft.style.display = inWorld && this.hudBottomLeft.childElementCount > 0 ? "block" : "none";
     document.getElementById("crosshair")!.style.display = inWorld ? "block" : "none";
     if (!inWorld) {
       this.s3El.style.display = "none";
@@ -442,8 +443,18 @@ export class TrueDayHud {
     }
 
     const you = snap.entities.find((e) => e.id === snap.youId);
-    if (!you) return;
+    if (!you) {
+      this.missingYouCount = (this.missingYouCount || 0) + 1;
+      if (this.missingYouCount >= 3) {
+        this.missingYouCount = 0;
+        this.setInWorld(false);
+      }
+      return;
+    }
+    this.missingYouCount = 0;
 
+    this.hudTopRight.style.display = "block";
+    this.hudBottomLeft.style.display = "block";
     this.updateTopRight(snap, you);
     this.updateBottomLeft(you);
     this.renderPrompt(you, nearestStation, nearestDistM);
