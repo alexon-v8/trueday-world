@@ -1016,7 +1016,9 @@ export class TrueDayHud {
     const snap = this.lastSnapshot;
     const you = snap?.entities.find((e) => e.id === snap.youId);
     const cell = snap?.activeCell;
-    const dbg = (window as unknown as { __truedayDebug?: { drawCalls?: number; fps?: number } }).__truedayDebug;
+    const dbg = (window as unknown as {
+      __truedayDebug?: { drawCalls?: number; fps?: number; computeKernel?: string; patchBuildMs?: number };
+    }).__truedayDebug;
     this.inspectorEl.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
         <span class="badge badge-blue">ENGINEERING INSPECTOR [TAB]</span>
@@ -1026,6 +1028,7 @@ export class TrueDayHud {
         <div><b>Pos i64:</b> ${you ? formatCoordMm(deserializeVec3i64(you.pos)) : "N/A"}</div>
         <div><b>Origin:</b> ${this.latestOriginOffset}</div>
         <div><b>Render:</b> ${dbg?.fps ?? "--"} FPS • ${dbg?.drawCalls ?? "--"} draw calls</div>
+        <div><b>Compute Kernel:</b> ${this.esc(dbg?.computeKernel ?? "TS Fallback")} • Patch: ${dbg?.patchBuildMs != null ? dbg.patchBuildMs.toFixed(2) : "--"} ms</div>
         <div><b>Tick:</b> ${snap?.tick ?? 0} • S0:${snap?.scaleCounts.s0 ?? 1} S1A:${snap?.scaleCounts.s1Active ?? 0} S1C:${snap?.scaleCounts.s1Cold ?? 0} S2:${snap?.scaleCounts.s2 ?? 0} S3:${snap?.scaleCounts.s3 ?? 0}</div>
       </div>
       <div style="font-size:11px;background:rgba(13,17,23,0.78);padding:7px;border-radius:6px;border:1px solid var(--border);margin-bottom:8px;">

@@ -28,7 +28,8 @@ import {
 import { TrueDayAudio } from "./audio";
 import { TrueDayHud } from "./hud";
 import { InputController } from "./input";
-import { createProceduralTextures } from "./proceduralTextures";
+import { applyWasmTerrainNoise, createProceduralTextures } from "./proceduralTextures";
+import { initWasmKernel, type WasmKernelApi } from "./wasmBridge";
 
 const SESSION_KEY = "trueday_session_token_v1";
 const savedToken = localStorage.getItem(SESSION_KEY) || crypto.randomUUID();
@@ -341,6 +342,7 @@ const PATCH_SEGS = isMobile ? 64 : 96;
 const localPatchGeo = new THREE.BufferGeometry();
 const localPatchVertCount = (PATCH_SEGS + 1) * (PATCH_SEGS + 1);
 const localPositions = new Float32Array(localPatchVertCount * 3);
+const localNormals = new Float32Array(localPatchVertCount * 3);
 const localColors = new Float32Array(localPatchVertCount * 3);
 const localUvs = new Float32Array(localPatchVertCount * 2);
 const localIndices = new Uint32Array(PATCH_SEGS * PATCH_SEGS * 6);
@@ -360,6 +362,7 @@ for (let z = 0; z < PATCH_SEGS; z++) {
   }
 }
 localPatchGeo.setAttribute("position", new THREE.BufferAttribute(localPositions, 3));
+localPatchGeo.setAttribute("normal", new THREE.BufferAttribute(localNormals, 3));
 localPatchGeo.setAttribute("color", new THREE.BufferAttribute(localColors, 3));
 localPatchGeo.setAttribute("uv", new THREE.BufferAttribute(localUvs, 2));
 localPatchGeo.setIndex(new THREE.BufferAttribute(localIndices, 1));
@@ -379,39 +382,82 @@ localPatchMesh.receiveShadow = true;
 localPatchMesh.castShadow = false;
 planetGroup.add(localPatchMesh);
 
+let wasmKernel: WasmKernelApi | null = null;
+const debugObj = {
+  drawCalls: 0,
+  triangles: 0,
+  fps: 60,
+  computeKernel: "TS Fallback",
+  patchBuildMs: 0
+};
+(window as unknown as { __truedayDebug: typeof debugObj }).__truedayDebug = debugObj;
+
 let patchCenterDir: Vec3f = { x: 0, y: 1, z: 0 };
 function rebuildLocalTerrainPatch(centerDir: Vec3f): void {
+  const t0 = performance.now();
   patchCenterDir = normalizeF(centerDir);
-  const frame = tangentFrame(patchCenterDir);
   const posAttr = localPatchGeo.attributes.position as THREE.BufferAttribute;
+  const normAttr = localPatchGeo.attributes.normal as THREE.BufferAttribute;
   const colAttr = localPatchGeo.attributes.color as THREE.BufferAttribute;
   const uvAttr = localPatchGeo.attributes.uv as THREE.BufferAttribute;
-  let vi = 0;
-  for (let iz = 0; iz <= PATCH_SEGS; iz++) {
-    const northM = (iz / PATCH_SEGS * 2 - 1) * PATCH_HALF_M;
-    for (let ix = 0; ix <= PATCH_SEGS; ix++) {
-      const eastM = (ix / PATCH_SEGS * 2 - 1) * PATCH_HALF_M;
-      const dir = normalizeF({
-        x: patchCenterDir.x + (frame.right.x * eastM + frame.forward.x * northM) / PLANET_RADIUS_M,
-        y: patchCenterDir.y + (frame.right.y * eastM + frame.forward.y * northM) / PLANET_RADIUS_M,
-        z: patchCenterDir.z + (frame.right.z * eastM + frame.forward.z * northM) / PLANET_RADIUS_M
-      });
-      const t = sampleTerrain(dir);
-      const r = PLANET_RADIUS_M + t.elevationM;
-      posAttr.setXYZ(vi, dir.x * r, dir.y * r, dir.z * r);
-      colorForTerrain(t, _cTmp);
-      colAttr.setXYZ(vi, Math.min(1, _cTmp.r), Math.min(1, _cTmp.g), Math.min(1, _cTmp.b));
-      uvAttr.setXY(vi, eastM / 2.8, northM / 2.8);
-      vi++;
+
+  if (wasmKernel) {
+    wasmKernel.buildTerrainPatch(
+      patchCenterDir,
+      PATCH_HALF_M,
+      PATCH_SEGS,
+      localPositions,
+      localNormals,
+      localColors,
+      localUvs
+    );
+    posAttr.needsUpdate = true;
+    normAttr.needsUpdate = true;
+    colAttr.needsUpdate = true;
+    uvAttr.needsUpdate = true;
+    localPatchGeo.computeBoundingSphere();
+  } else {
+    const frame = tangentFrame(patchCenterDir);
+    let vi = 0;
+    for (let iz = 0; iz <= PATCH_SEGS; iz++) {
+      const northM = (iz / PATCH_SEGS * 2 - 1) * PATCH_HALF_M;
+      for (let ix = 0; ix <= PATCH_SEGS; ix++) {
+        const eastM = (ix / PATCH_SEGS * 2 - 1) * PATCH_HALF_M;
+        const dir = normalizeF({
+          x: patchCenterDir.x + (frame.right.x * eastM + frame.forward.x * northM) / PLANET_RADIUS_M,
+          y: patchCenterDir.y + (frame.right.y * eastM + frame.forward.y * northM) / PLANET_RADIUS_M,
+          z: patchCenterDir.z + (frame.right.z * eastM + frame.forward.z * northM) / PLANET_RADIUS_M
+        });
+        const t = sampleTerrain(dir);
+        const r = PLANET_RADIUS_M + t.elevationM;
+        posAttr.setXYZ(vi, dir.x * r, dir.y * r, dir.z * r);
+        colorForTerrain(t, _cTmp);
+        colAttr.setXYZ(vi, Math.min(1, _cTmp.r), Math.min(1, _cTmp.g), Math.min(1, _cTmp.b));
+        uvAttr.setXY(vi, eastM / 2.8, northM / 2.8);
+        vi++;
+      }
     }
+    posAttr.needsUpdate = true;
+    colAttr.needsUpdate = true;
+    uvAttr.needsUpdate = true;
+    localPatchGeo.computeVertexNormals();
+    localPatchGeo.computeBoundingSphere();
   }
-  posAttr.needsUpdate = true;
-  colAttr.needsUpdate = true;
-  uvAttr.needsUpdate = true;
-  localPatchGeo.computeVertexNormals();
-  localPatchGeo.computeBoundingSphere();
+  debugObj.patchBuildMs = performance.now() - t0;
 }
 rebuildLocalTerrainPatch({ x: 0, y: 1, z: 0 });
+
+// Non-blocking C++17 WASM kernel bootstrap
+initWasmKernel().then((k) => {
+  wasmKernel = k;
+  debugObj.computeKernel = k.isWasmActive
+    ? `C++ WASM (active, ${(k.wasmBytes / 1024).toFixed(1)} KB)`
+    : "TS Fallback";
+  if (k.isWasmActive) {
+    applyWasmTerrainNoise(textures, k);
+  }
+  rebuildLocalTerrainPatch(patchCenterDir);
+});
 
 // --- Shared PBR Materials ---
 const woodMat = new THREE.MeshStandardMaterial({ map: textures.woodAlbedo, bumpMap: textures.woodBump, bumpScale: 0.16, roughness: 0.86 });
@@ -1436,9 +1482,13 @@ setInterval(() => {
   }
 }, 50);
 
-// Debug telemetry readout
-const debugObj = { drawCalls: 0, triangles: 0, fps: 60 };
-(window as unknown as { __truedayDebug: typeof debugObj }).__truedayDebug = debugObj;
+// Pre-allocated zero-GC buffers for WASM batch entity smoothing (max 256 entities)
+const _MAX_SMOOTH_ENTS = 256;
+const _smoothDispPos = new Float32Array(_MAX_SMOOTH_ENTS * 3);
+const _smoothTargPos = new Float32Array(_MAX_SMOOTH_ENTS * 3);
+const _smoothDispYaw = new Float32Array(_MAX_SMOOTH_ENTS);
+const _smoothTargYaw = new Float32Array(_MAX_SMOOTH_ENTS);
+const _smoothRigs: EntityRig[] = new Array(_MAX_SMOOTH_ENTS);
 
 function shortestAngleLerp(cur: number, target: number, alpha: number): number {
   let diff = ((target - cur + Math.PI) % (Math.PI * 2)) - Math.PI;
@@ -1652,9 +1702,10 @@ function animate(nowMs: number): void {
     m.position.set(ep.x - _localPredOffset.x, ep.y - _localPredOffset.y + 0.35, ep.z - _localPredOffset.z);
   }
 
-  // Sync smoothed articulated humans with 2-segment knee/elbow bends
+  // Sync smoothed articulated humans with 2-segment knee/elbow bends (batched via C++ WASM kernel)
   const alphaPos = 1 - Math.exp(-dtS * 10);
   const seenEnts = new Set<string>();
+  let smoothCount = 0;
   for (const e of latestSnap.entities) {
     seenEnts.add(e.id);
     const rig = getOrCreateEntityRig(e);
@@ -1669,12 +1720,46 @@ function animate(nowMs: number): void {
       rig.displayPos.z = tz;
       rig.displayYaw = e.yaw;
       rig.initialized = true;
+    } else if (wasmKernel && smoothCount < _MAX_SMOOTH_ENTS) {
+      const i3 = smoothCount * 3;
+      _smoothDispPos[i3] = rig.displayPos.x;
+      _smoothDispPos[i3 + 1] = rig.displayPos.y;
+      _smoothDispPos[i3 + 2] = rig.displayPos.z;
+      _smoothTargPos[i3] = tx;
+      _smoothTargPos[i3 + 1] = ty;
+      _smoothTargPos[i3 + 2] = tz;
+      _smoothDispYaw[smoothCount] = rig.displayYaw;
+      _smoothTargYaw[smoothCount] = e.yaw;
+      _smoothRigs[smoothCount] = rig;
+      smoothCount++;
     } else {
       rig.displayPos.x += (tx - rig.displayPos.x) * alphaPos;
       rig.displayPos.y += (ty - rig.displayPos.y) * alphaPos;
       rig.displayPos.z += (tz - rig.displayPos.z) * alphaPos;
       rig.displayYaw = shortestAngleLerp(rig.displayYaw, e.yaw, alphaPos);
     }
+  }
+  if (wasmKernel && smoothCount > 0) {
+    wasmKernel.stepEntitySmoothing(
+      _smoothDispPos,
+      _smoothTargPos,
+      _smoothDispYaw,
+      _smoothTargYaw,
+      smoothCount,
+      dtS,
+      10
+    );
+    for (let i = 0; i < smoothCount; i++) {
+      const r = _smoothRigs[i];
+      const i3 = i * 3;
+      r.displayPos.x = _smoothDispPos[i3];
+      r.displayPos.y = _smoothDispPos[i3 + 1];
+      r.displayPos.z = _smoothDispPos[i3 + 2];
+      r.displayYaw = _smoothDispYaw[i];
+    }
+  }
+  for (const e of latestSnap.entities) {
+    const rig = getOrCreateEntityRig(e);
     rig.group.position.set(rig.displayPos.x, rig.displayPos.y, rig.displayPos.z);
     _v3.set(e.up.x, e.up.y, e.up.z);
     rig.group.quaternion.setFromUnitVectors(_worldUp, _v3);

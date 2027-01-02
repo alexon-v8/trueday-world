@@ -6,6 +6,7 @@
  *  - Timber planks, roof shingles, stone masonry, soft glow particles, contact shadow
  */
 import * as THREE from "three";
+import type { WasmKernelApi } from "./wasmBridge";
 
 export interface ProceduralTextureSet {
   terrainBump: THREE.CanvasTexture;
@@ -569,4 +570,33 @@ export function createProceduralTextures(): ProceduralTextureSet {
     softGlow: createRadialSprite("rgba(255,255,255,1)", "rgba(255,220,160,0.45)", "rgba(255,120,20,0)"),
     contactShadow: createRadialSprite("rgba(0,0,0,0.48)", "rgba(0,0,0,0.2)", "rgba(0,0,0,0)")
   };
+}
+
+/** Upgrade terrain bump/roughness maps with seamless C++ WASM value noise once kernel is ready. */
+export function applyWasmTerrainNoise(textures: ProceduralTextureSet, kernel: WasmKernelApi): void {
+  if (!kernel.isWasmActive) return;
+  const size = 256;
+  const raw = new Uint8Array(size * size * 4);
+  kernel.generateNoiseRgba(size, 1337, 4, raw);
+
+  const [bumpC, bumpCtx] = makeCanvas(size);
+  const [roughC, roughCtx] = makeCanvas(size);
+  const bImg = bumpCtx.createImageData(size, size);
+  const rImg = roughCtx.createImageData(size, size);
+  for (let i = 0; i < size * size; i++) {
+    const idx = i * 4;
+    const n = raw[idx] / 255;
+    const bv = Math.round(55 + n * 195);
+    const rv = Math.round(170 + (1 - n) * 76);
+    bImg.data[idx] = bImg.data[idx + 1] = bImg.data[idx + 2] = bv;
+    bImg.data[idx + 3] = 255;
+    rImg.data[idx] = rImg.data[idx + 1] = rImg.data[idx + 2] = rv;
+    rImg.data[idx + 3] = 255;
+  }
+  bumpCtx.putImageData(bImg, 0, 0);
+  roughCtx.putImageData(rImg, 0, 0);
+  textures.terrainBump.image = bumpC;
+  textures.terrainBump.needsUpdate = true;
+  textures.terrainRoughness.image = roughC;
+  textures.terrainRoughness.needsUpdate = true;
 }
